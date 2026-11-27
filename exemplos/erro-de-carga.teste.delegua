@@ -1,0 +1,4 @@
+// Exemplo com erro fora de teste(...): o executor informa ERRO DE EXECUÇÃO.
+importar { teste, afirmar } de "../fontes/testes.delegua"
+teste("antes do erro", funcao() { afirmar.verdadeiro(verdadeiro) })
+naoExiste()

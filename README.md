@@ -1,19 +1,82 @@
 # testes-delegua
 
-Testes automatizados (grupo, teste, afirmar), escrito em Delégua e distribuído como pacote da [Pacoteca](https://github.com/DesignLiquido/pacoteca-api) (`testes`).
+Testes automatizados (`grupo`, `teste`, `afirmar`), escrito em Delégua e distribuído como pacote da [Pacoteca](https://github.com/DesignLiquido/pacoteca-api) (`testes`).
 
-Por ser escrito só em Delégua, o mesmo código serve às realizações `node` e `llvm` e ao `deldel` (o interpretador de Delégua escrito em Delégua, do [delegua-delegua](https://github.com/DesignLiquido/delegua-delegua)).
+Por ser escrito só em Delégua, o mesmo código serve ao `delegua` (delegua-node) e ao `deldel` (o interpretador de Delégua escrito em Delégua, do [delegua-delegua](https://github.com/DesignLiquido/delegua-delegua)). A interface segue a do módulo `testes` embutido no [delegua-node](https://github.com/DesignLiquido/delegua-node), então os mesmos arquivos de teste funcionam nos dois.
 
-## Uso
+## Escrevendo testes
+
+Arquivos `*.teste.delegua`:
 
 ```delegua
-importar tudo como testes de "testes"
+importar { grupo, teste, afirmar, antesDeCada } de "testes"
+
+grupo("Calculadora", funcao() {
+    var total = 0
+    antesDeCada(funcao() { total = 0 })
+
+    teste("soma", funcao() {
+        total = total + 2
+        afirmar.igual(2, total)
+    })
+})
 ```
 
-## Interface
+- `grupo(nome, funcao)` e `teste(nome, funcao)`; grupos podem conter grupos (o nome aparece como `Externo > Interno`).
+- `grupoPular`, `grupoApenas`, `testePular`, `testeApenas` (no delegua-node: `grupo.pular`, `teste.apenas`...).
+- Ganchos: `antesDeCada`, `depoisDeCada` (valem também para grupos internos), `antesDeTodos`, `depoisDeTodos`.
+- `afirmar.igual(esperado, obtido)`, `afirmar.diferente(a, b)`, `afirmar.verdadeiro(valor)`, `afirmar.falso(valor)`, `afirmar.nulo(valor)`, `afirmar.erro(funcao)` (a função precisa lançar um erro), e `lancarErro(mensagem)`.
+- Um erro de execução dentro de `teste(...)` faz o teste falhar com a mensagem do erro.
 
-A interface segue a do módulo `testes` embutido no [delegua-node](https://github.com/DesignLiquido/delegua-node) (`grupo`, `teste`, `afirmar` e o comando `testar`), para que o mesmo programa funcione em todas as realizações.
+## Executando
 
-## Situação
+```sh
+deldel testar [diretorio] [--interpretador comando]
+# ou, com qualquer interpretador:
+delegua caminho/para/testes-delegua/fontes/testar.delegua -- [diretorio] [--interpretador comando]
+```
 
-Em construção: o pacote ainda não tem funções.
+O executor procura arquivos `*.teste.delegua` no diretório (padrão: o atual), ignorando `node_modules`, `pacotes`, `cobertura`, `coverage`, `dist` e nomes iniciados por `.`. Cada arquivo é executado com o interpretador de `--interpretador`, senão o da variável `TESTES_INTERPRETADOR`, senão o `deldel` (se estiver no `PATH`), senão o `delegua`. O diretório de trabalho dos testes é o diretório de onde o executor foi chamado. O relatório segue o do `delegua testar`:
+
+```text
+testes\calculadora.teste.delegua ..F
+
+======================================================================
+FALHAS
+======================================================================
+
+FALHOU: testes\calculadora.teste.delegua :: Calculadora > divisão
+  Erro de asserção: Esperava 2, mas obteve 3.
+  Tempo: 0ms
+
+======================================================================
+3 testes em 1 arquivo: 2 passaram, 1 falhou em 1ms
+```
+
+O código de saída é 1 quando algo falha. Erros fora de `teste(...)` (inclusive de sintaxe ou de importação) aparecem como `ERRO DE EXECUÇÃO` do arquivo.
+
+### Como funciona
+
+Para cada arquivo, o executor cria ao lado dele um programa auxiliar (`.executor-<nome>`, apagado em seguida) que o importa dentro de `tente` e executa esse programa com o interpretador escolhido. O módulo `testes` escreve uma linha por resultado na saída, que o executor lê:
+
+```text
+##testes##|resultado|<passou|falhou|pulado>|<grupo>|<teste>|<milissegundos>|<mensagem>
+##testes##|erroArquivo|<mensagem>
+##testes##|fim|
+```
+
+Os campos são codificados como componentes de URL. As demais linhas (saída dos próprios testes) são ignoradas.
+
+## Testes do pacote
+
+```sh
+deldel fontes/testar.delegua testes
+```
+
+`exemplos/` tem arquivos que falham de propósito, para ver o relatório (`deldel fontes/testar.delegua exemplos`).
+
+## Diferenças em relação ao delegua-node
+
+- `grupo.pular(...)`/`teste.apenas(...)` viram `grupoPular(...)`/`testeApenas(...)`: em Delégua, funções não têm propriedades.
+- Não há relatório de cobertura.
+- Mensagens de asserção usam a escrita de Delégua (`verdadeiro`, `nulo`), e não a de JavaScript (`true`, `null`).

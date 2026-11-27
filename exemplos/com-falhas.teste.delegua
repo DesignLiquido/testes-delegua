@@ -1,0 +1,17 @@
+// Exemplo com falhas (não faz parte da suíte do pacote): para ver o relatório do executor.
+importar { grupo, teste, afirmar } de "../fontes/testes.delegua"
+
+grupo("Exemplo", funcao() {
+    teste("passa", funcao() {
+        afirmar.igual(4, 2 * 2)
+    })
+
+    teste("falha na asserção", funcao() {
+        afirmar.igual("olá", "ola")
+    })
+
+    teste("falha por erro de execução", funcao() {
+        var lista = [1]
+        escreva(lista[5])
+    })
+})

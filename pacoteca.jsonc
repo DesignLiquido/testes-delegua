@@ -1,7 +1,7 @@
 {
   // Nome usado na declaração 'importar': importar tudo como testes de "testes"
   "nome": "testes",
-  "descricao": "Testes automatizados (grupo, teste, afirmar), escrito em Delégua.",
+  "descricao": "Testes automatizados (grupo, teste, afirmar) e executor de testes, escrito em Delégua.",
   "versao": "0.1.0",
 
   // Pacote puramente em Delégua: o mesmo código serve a todas as realizações.
@@ -10,5 +10,15 @@
 
   "dependencias": {},
 
-  "simbolos": []
+  "simbolos": [
+    { "tipo": "funcao", "nome": "grupo", "tipoRetorno": "nulo", "argumentos": [{ "nome": "nome", "tipo": "texto" }, { "nome": "corpo", "tipo": "função" }], "documentacao": "Agrupa testes; grupos podem conter grupos." },
+    { "tipo": "funcao", "nome": "teste", "tipoRetorno": "nulo", "argumentos": [{ "nome": "nome", "tipo": "texto" }, { "nome": "corpo", "tipo": "função" }], "documentacao": "Declara um teste. Falha se o corpo lançar um erro." },
+    { "tipo": "funcao", "nome": "testePular", "tipoRetorno": "nulo", "argumentos": [{ "nome": "nome", "tipo": "texto" }, { "nome": "corpo", "tipo": "função" }], "documentacao": "Declara um teste pulado." },
+    { "tipo": "funcao", "nome": "testeApenas", "tipoRetorno": "nulo", "argumentos": [{ "nome": "nome", "tipo": "texto" }, { "nome": "corpo", "tipo": "função" }], "documentacao": "Executa só este teste dentro do grupo." },
+    { "tipo": "funcao", "nome": "antesDeCada", "tipoRetorno": "nulo", "argumentos": [{ "nome": "gancho", "tipo": "função" }], "documentacao": "Executa antes de cada teste do grupo (e dos grupos internos)." },
+    { "tipo": "funcao", "nome": "depoisDeCada", "tipoRetorno": "nulo", "argumentos": [{ "nome": "gancho", "tipo": "função" }], "documentacao": "Executa depois de cada teste do grupo (e dos grupos internos)." },
+    { "tipo": "funcao", "nome": "antesDeTodos", "tipoRetorno": "nulo", "argumentos": [{ "nome": "gancho", "tipo": "função" }], "documentacao": "Executa uma vez antes dos testes do grupo." },
+    { "tipo": "funcao", "nome": "depoisDeTodos", "tipoRetorno": "nulo", "argumentos": [{ "nome": "gancho", "tipo": "função" }], "documentacao": "Executa uma vez depois dos testes do grupo." },
+    { "tipo": "variavel", "nome": "afirmar", "documentacao": "Asserções: igual, diferente, verdadeiro, falso, nulo, erro." }
+  ]
 }

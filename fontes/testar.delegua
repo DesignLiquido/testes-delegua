@@ -1,0 +1,263 @@
+// Executor de testes: procura arquivos `*.teste.delegua`, executa cada um com um
+// interpretador de Delégua e resume os resultados, como o `delegua testar`.
+//
+//     deldel caminho/para/testes-delegua/fontes/testar.delegua [diretorio] [--interpretador comando]
+//
+// O interpretador é o de `--interpretador`, senão o da variável TESTES_INTERPRETADOR,
+// senão o `deldel` (se estiver no PATH), senão o `delegua`. Cada arquivo é executado por um
+// programa auxiliar, criado ao lado dele e apagado em seguida, que o importa dentro de
+// `tente` (assim erros de carga e de execução também são informados) e usa o protocolo de
+// saída do módulo `testes`. A saída dos próprios testes (`escreva`) é ignorada.
+// O diretório de trabalho dos testes é o diretório de onde o executor foi chamado.
+importar tudo como arquivos de "arquivos"
+importar tudo como processo de "processo"
+importar tudo como argumentos de "argumentos"
+importar tudo como rede de "rede"
+
+var separador = "======================================================================"
+var prefixoProtocolo = "##testes##|"
+var ignorados = ["node_modules", "pacotes", "cobertura", "coverage", "dist"]
+
+funcao encontrarNoPath(nome) {
+    var caminhos = processo.variavelAmbiente("PATH")
+    se caminhos == nulo {
+        retorna ""
+    }
+    var separadorCaminhos = ":"
+    se caminhos.inclui(";") {
+        separadorCaminhos = ";"
+    }
+    para cada diretorio em caminhos.dividir(separadorCaminhos) {
+        se diretorio != "" {
+            var candidato = arquivos.juntarCaminhos(diretorio, nome)
+            se arquivos.eArquivo(candidato) {
+                retorna candidato
+            }
+            se arquivos.eArquivo(candidato + ".exe") {
+                retorna candidato + ".exe"
+            }
+        }
+    }
+    retorna ""
+}
+
+funcao escolherInterpretador() {
+    se argumentos.temArgumento("interpretador") {
+        retorna argumentos.obterArgumento("interpretador", "")
+    }
+    var configurado = processo.variavelAmbiente("TESTES_INTERPRETADOR")
+    se configurado != nulo {
+        retorna configurado
+    }
+    var deldel = encontrarNoPath("deldel")
+    se deldel != "" {
+        retorna deldel
+    }
+    retorna "delegua"
+}
+
+// Primeiro argumento que não é opção (nem valor de opção).
+funcao diretorioDeTestes() {
+    var lista: vetor = argumentos.argumentos
+    var i = 0
+    enquanto i < lista.tamanho() {
+        var argumento = lista[i]
+        se argumento.tamanho() > 1 e argumento[0] == "-" {
+            i = i + 2
+        } senao {
+            retorna argumento
+        }
+    }
+    retorna "."
+}
+
+funcao descobrirArquivos(diretorio, encontrados) {
+    var itens = arquivos.listarDiretorio(diretorio)
+    se itens == nulo {
+        retorna encontrados
+    }
+    var nomes = ordenar(itens)
+    para cada nome em nomes {
+        se nome[0] == "." ou ignorados.inclui(nome) {
+            continua
+        }
+        var caminho = arquivos.juntarCaminhos(diretorio, nome)
+        se arquivos.eDiretorio(caminho) {
+            descobrirArquivos(caminho, encontrados)
+        } senao se nome.terminaCom(".teste.delegua") {
+            encontrados.adicionar(caminho)
+        }
+    }
+    retorna encontrados
+}
+
+funcao decodificar(campo) {
+    var decodificado = rede.decodificarComponenteUrl(campo)
+    se decodificado == nulo {
+        retorna campo
+    }
+    retorna decodificado
+}
+
+// Executa um arquivo de teste. Devolve {"resultados": [...], "erro": texto ou ""}.
+funcao executarArquivo(interpretador, caminhoTeste) {
+    var diretorioTeste = arquivos.diretorioPai(caminhoTeste)
+    var nomeTeste = arquivos.nomeBase(caminhoTeste)
+    var caminhoAuxiliar = arquivos.juntarCaminhos(diretorioTeste, ".executor-" + nomeTeste)
+    // O auxiliar escreve as linhas de protocolo diretamente (sem importar o pacote `testes`,
+    // que pode não estar instalado onde o arquivo está).
+    var programa = "importar tudo como redeExecutor de \"rede\"\n" +
+        "tente {\n" +
+        "    var arquivoDeTeste = importar(\"./" + nomeTeste + "\")\n" +
+        "} pegue (erro) {\n" +
+        "    escreva(\"" + prefixoProtocolo + "erroArquivo|\" + redeExecutor.codificarComponenteUrl(texto(erro.mensagem)))\n" +
+        "}\n" +
+        "escreva(\"" + prefixoProtocolo + "fim|\")\n"
+    arquivos.escreverTexto(caminhoAuxiliar, programa)
+    var saida = processo.executarCapturando(interpretador, [caminhoAuxiliar], ".")
+    var codigo = processo.ultimoCodigoSaida()
+    arquivos.remover(caminhoAuxiliar)
+
+    var resultados = []
+    var erroArquivo = ""
+    var terminou = falso
+    se saida == nulo {
+        saida = ""
+    }
+    para cada linha em saida.substituir("\r", "").dividir("\n") {
+        var linhaLimpa = linha.aparar()
+        se nao linhaLimpa.inclui(prefixoProtocolo) {
+            continua
+        }
+        var partes = linhaLimpa.subtexto(linhaLimpa.encontrar(prefixoProtocolo) + prefixoProtocolo.tamanho()).dividir("|")
+        var tipoLinha = partes[0]
+        se tipoLinha == "resultado" {
+            var resultado = {
+                "situacao": partes[1],
+                "grupo": decodificar(partes[2]),
+                "teste": decodificar(partes[3]),
+                "tempo": numero(partes[4]),
+                "mensagem": decodificar(partes[5])
+            }
+            resultados.adicionar(resultado)
+        } senao se tipoLinha == "erroArquivo" {
+            erroArquivo = decodificar(partes[1])
+        } senao se tipoLinha == "fim" {
+            terminou = verdadeiro
+        }
+    }
+    se erroArquivo == "" e nao terminou {
+        erroArquivo = "O arquivo não terminou (código de saída " + texto(codigo) + ")."
+    }
+    retorna {"resultados": resultados, "erro": erroArquivo}
+}
+
+funcao caminhoRelativo(caminho, base) {
+    var absoluto = arquivos.caminhoAbsoluto(caminho)
+    var baseAbsoluta = arquivos.caminhoAbsoluto(base)
+    se absoluto.tamanho() > baseAbsoluta.tamanho() e absoluto.subtexto(0, baseAbsoluta.tamanho()) == baseAbsoluta {
+        retorna absoluto.subtexto(baseAbsoluta.tamanho() + 1)
+    }
+    retorna caminho
+}
+
+funcao principal() {
+    var interpretador = escolherInterpretador()
+    var diretorio = diretorioDeTestes()
+    var encontrados = descobrirArquivos(diretorio, [])
+    se encontrados.tamanho() == 0 {
+        escreva("Nenhum arquivo .teste.delegua encontrado.")
+        retorna 0
+    }
+    escreva("")
+    escreva("Coletando arquivos de teste...")
+    escreva("  encontrado(s) " + texto(encontrados.tamanho()) + " arquivo(s)")
+    escreva("")
+
+    var porArquivo = []
+    para cada caminhoTeste em encontrados {
+        var relativo = caminhoRelativo(caminhoTeste, ".")
+        var execucao = executarArquivo(interpretador, caminhoTeste)
+        var marcas = ""
+        para cada resultado em execucao["resultados"] {
+            var situacaoMarca = resultado["situacao"]
+            se situacaoMarca == "passou" {
+                marcas = marcas + "."
+            } senao se situacaoMarca == "pulado" {
+                marcas = marcas + "p"
+            } senao {
+                marcas = marcas + "F"
+            }
+        }
+        se execucao["erro"] != "" {
+            marcas = marcas + "E"
+        }
+        escreva(relativo + " " + marcas)
+        porArquivo.adicionar({"arquivo": relativo, "execucao": execucao})
+    }
+
+    var passaram = 0
+    var falharam = 0
+    var pulados = 0
+    var tempoTotal = 0
+    // Como no delegua testar: primeiro os erros de arquivo, depois os testes que falharam.
+    var errosArquivo = []
+    var falhas = []
+    para cada item em porArquivo {
+        var execucao = item["execucao"]
+        se execucao["erro"] != "" {
+            falharam = falharam + 1
+            errosArquivo.adicionar("\nERRO DE EXECUÇÃO: " + item["arquivo"] + "\n  " + execucao["erro"])
+        }
+        para cada resultado em execucao["resultados"] {
+            tempoTotal = tempoTotal + resultado["tempo"]
+            var situacao = resultado["situacao"]
+            se situacao == "passou" {
+                passaram = passaram + 1
+            } senao se situacao == "pulado" {
+                pulados = pulados + 1
+            } senao {
+                falharam = falharam + 1
+                var nomeGrupo = ""
+                se resultado["grupo"] != "" {
+                    nomeGrupo = resultado["grupo"] + " > "
+                }
+                falhas.adicionar("\nFALHOU: " + item["arquivo"] + " :: " + nomeGrupo + resultado["teste"] + "\n  Erro de asserção: " + resultado["mensagem"] + "\n  Tempo: " + texto(resultado["tempo"]) + "ms")
+            }
+        }
+    }
+
+    se errosArquivo.tamanho() + falhas.tamanho() > 0 {
+        escreva("\n" + separador)
+        escreva("FALHAS")
+        escreva(separador)
+        para cada erroArquivo em errosArquivo {
+            escreva(erroArquivo)
+        }
+        para cada falha em falhas {
+            escreva(falha)
+        }
+    }
+
+    var total = passaram + falharam + pulados
+    var palavraTestes = "testes"
+    se total == 1 { palavraTestes = "teste" }
+    var palavraArquivos = "arquivos"
+    se encontrados.tamanho() == 1 { palavraArquivos = "arquivo" }
+    var palavraPassaram = "passaram"
+    se passaram == 1 { palavraPassaram = "passou" }
+    var palavraFalharam = "falharam"
+    se falharam == 1 { palavraFalharam = "falhou" }
+    var resumo = texto(total) + " " + palavraTestes + " em " + texto(encontrados.tamanho()) + " " + palavraArquivos + ": " + texto(passaram) + " " + palavraPassaram + ", " + texto(falharam) + " " + palavraFalharam
+    se pulados > 0 {
+        resumo = resumo + ", " + texto(pulados) + " pulado(s)"
+    }
+    escreva("\n" + separador)
+    escreva(resumo + " em " + texto(tempoTotal) + "ms")
+    se falharam > 0 {
+        retorna 1
+    }
+    retorna 0
+}
+
+processo.sair(principal())

@@ -1,8 +1,297 @@
-// Pacote `testes`: testes automatizados (grupo, teste, afirmar), escrito em Delégua.
+// Pacote `testes`: testes automatizados, escrito em Delégua.
 //
-// Ponto de entrada do pacote (veja pacoteca.jsonc). Uso:
+// Ponto de entrada do pacote (veja pacoteca.jsonc). Uso, em arquivos `*.teste.delegua`:
 //
-//     importar tudo como testes de "testes"
+//     importar { grupo, teste, afirmar } de "testes"
 //
-// A interface segue a do módulo `testes` embutido no delegua-node (grupo, teste, afirmar),
-// para que o mesmo programa funcione em todas as realizações.
+//     grupo("Soma", funcao() {
+//         teste("um mais um", funcao() {
+//             afirmar.igual(2, 1 + 1)
+//         })
+//     })
+//
+// A interface segue a do módulo `testes` embutido no delegua-node. Os testes são
+// executados por `fontes/testar.delegua` (veja o README), que lê os resultados que este
+// módulo escreve na saída, uma linha por resultado (o executor acrescenta `erroArquivo` e `fim`):
+//
+//     ##testes##|resultado|<situação>|<grupo>|<teste>|<milissegundos>|<mensagem>
+//
+// (campos codificados como componentes de URL; situação: passou, falhou ou pulado).
+importar tudo como rede de "rede"
+importar tudo como tempo de "tempo"
+
+var prefixoProtocolo = "##testes##"
+
+// Erro lançado por `afirmar` quando uma asserção não vale.
+classe ErroDeAssertiva {
+    mensagem: texto
+
+    construtor(mensagem) {
+        isto.mensagem = mensagem
+    }
+}
+
+// Escopo de um `grupo`: ganchos e os itens coletados ao executar o corpo do grupo.
+classe EscopoDeGrupo {
+    antesDeCada: vetor
+    antesDeTodos: vetor
+    depoisDeCada: vetor
+    depoisDeTodos: vetor
+    itens: vetor
+    temApenas: lógico
+
+    construtor() {
+        isto.antesDeCada = []
+        isto.antesDeTodos = []
+        isto.depoisDeCada = []
+        isto.depoisDeTodos = []
+        isto.itens = []
+        isto.temApenas = falso
+    }
+}
+
+classe EstadoDosTestes {
+    grupoAtual: texto
+    escopos: vetor
+    coletando: lógico
+    quantidade: número
+
+    construtor() {
+        isto.grupoAtual = ""
+        isto.escopos = []
+        isto.coletando = falso
+        isto.quantidade = 0
+    }
+}
+
+var estado = EstadoDosTestes()
+
+funcao codificarCampo(valor) {
+    retorna rede.codificarComponenteUrl(texto(valor))
+}
+
+funcao relatarResultado(situacao, nomeTeste, milissegundos, mensagem) {
+    estado.quantidade = estado.quantidade + 1
+    escreva(prefixoProtocolo + "|resultado|" + situacao + "|" + codificarCampo(estado.grupoAtual) + "|" + codificarCampo(nomeTeste) + "|" + texto(milissegundos) + "|" + codificarCampo(mensagem))
+}
+
+funcao mensagemDoErro(erro) {
+    se erro == nulo {
+        retorna "Erro desconhecido."
+    }
+    var tipoErro = tipo de erro
+    se tipoErro == "texto" {
+        retorna erro
+    }
+    retorna texto(erro.mensagem)
+}
+
+// Laços por índice: no delegua-node, um `para cada` cujo corpo faz chamadas recursivas
+// recomeça do início (grupos dentro de grupos ficariam em laço).
+funcao executarGanchos(ganchos) {
+    var i = 0
+    enquanto i < ganchos.tamanho() {
+        var gancho = ganchos[i]
+        gancho()
+        i = i + 1
+    }
+}
+
+funcao executarTeste(nome, funcaoTeste) {
+    var inicio = tempo.monotonicoMilissegundos()
+    var mensagemFalha = ""
+    var falhou = falso
+    tente {
+        var indiceEscopo = 0
+        enquanto indiceEscopo < estado.escopos.tamanho() {
+            executarGanchos(estado.escopos[indiceEscopo].antesDeCada)
+            indiceEscopo = indiceEscopo + 1
+        }
+        funcaoTeste()
+    } pegue (erro) {
+        falhou = verdadeiro
+        mensagemFalha = mensagemDoErro(erro)
+    }
+    tente {
+        var indice = estado.escopos.tamanho() - 1
+        enquanto indice >= 0 {
+            executarGanchos(estado.escopos[indice].depoisDeCada)
+            indice = indice - 1
+        }
+    } pegue (erroGancho) {
+        se nao falhou {
+            falhou = verdadeiro
+            mensagemFalha = mensagemDoErro(erroGancho)
+        }
+    }
+    var duracao = tempo.monotonicoMilissegundos() - inicio
+    se falhou {
+        relatarResultado("falhou", nome, duracao, mensagemFalha)
+    } senao {
+        relatarResultado("passou", nome, duracao, "")
+    }
+}
+
+funcao executarGrupo(nome, funcaoGrupo) {
+    var grupoAnterior = estado.grupoAtual
+    se grupoAnterior == "" {
+        estado.grupoAtual = nome
+    } senao {
+        estado.grupoAtual = grupoAnterior + " > " + nome
+    }
+    var escopo = EscopoDeGrupo()
+    estado.escopos.adicionar(escopo)
+    var coletandoAntes = estado.coletando
+    estado.coletando = verdadeiro
+    tente {
+        funcaoGrupo()
+        estado.coletando = coletandoAntes
+        executarGanchos(escopo.antesDeTodos)
+        var indiceItem = 0
+        enquanto indiceItem < escopo.itens.tamanho() {
+            var item = escopo.itens[indiceItem]
+            indiceItem = indiceItem + 1
+            se escopo.temApenas e nao item["apenas"] {
+                continua
+            }
+            se item["pular"] {
+                se item["tipo"] == "teste" {
+                    relatarResultado("pulado", item["nome"], 0, "")
+                }
+                continua
+            }
+            se item["tipo"] == "teste" {
+                executarTeste(item["nome"], item["funcao"])
+            } senao {
+                executarGrupo(item["nome"], item["funcao"])
+            }
+        }
+        executarGanchos(escopo.depoisDeTodos)
+    } pegue (erro) {
+        // Erro no corpo do grupo ou nos ganchos de grupo: conta como um teste que falhou.
+        estado.coletando = coletandoAntes
+        relatarResultado("falhou", "(grupo)", 0, mensagemDoErro(erro))
+    }
+    estado.escopos.removerUltimo()
+    estado.coletando = coletandoAntes
+    estado.grupoAtual = grupoAnterior
+}
+
+// Dentro de um grupo em coleta, registra o item; fora, executa na hora.
+funcao coletarOuExecutar(tipoItem, nome, funcaoItem, pular, apenas) {
+    se estado.coletando e estado.escopos.tamanho() > 0 {
+        var escopoAtual = estado.escopos[estado.escopos.tamanho() - 1]
+        se apenas { escopoAtual.temApenas = verdadeiro }
+        escopoAtual.itens.adicionar({"tipo": tipoItem, "nome": nome, "funcao": funcaoItem, "pular": pular, "apenas": apenas})
+        retorna nulo
+    }
+    se pular {
+        se tipoItem == "teste" {
+            relatarResultado("pulado", nome, 0, "")
+        }
+        retorna nulo
+    }
+    se tipoItem == "teste" {
+        executarTeste(nome, funcaoItem)
+    } senao {
+        executarGrupo(nome, funcaoItem)
+    }
+    retorna nulo
+}
+
+funcao grupo(nome, funcaoGrupo) {
+    retorna coletarOuExecutar("grupo", nome, funcaoGrupo, falso, falso)
+}
+
+funcao grupoPular(nome, funcaoGrupo) {
+    retorna coletarOuExecutar("grupo", nome, funcaoGrupo, verdadeiro, falso)
+}
+
+funcao grupoApenas(nome, funcaoGrupo) {
+    retorna coletarOuExecutar("grupo", nome, funcaoGrupo, falso, verdadeiro)
+}
+
+funcao teste(nome, funcaoTeste) {
+    retorna coletarOuExecutar("teste", nome, funcaoTeste, falso, falso)
+}
+
+funcao testePular(nome, funcaoTeste) {
+    retorna coletarOuExecutar("teste", nome, funcaoTeste, verdadeiro, falso)
+}
+
+funcao testeApenas(nome, funcaoTeste) {
+    retorna coletarOuExecutar("teste", nome, funcaoTeste, falso, verdadeiro)
+}
+
+funcao registrarGancho(campo, funcaoGancho) {
+    se estado.escopos.tamanho() == 0 {
+        retorna nulo
+    }
+    var escopoAtual = estado.escopos[estado.escopos.tamanho() - 1]
+    escolha campo {
+        caso "antesDeCada":
+            escopoAtual.antesDeCada.adicionar(funcaoGancho)
+        caso "antesDeTodos":
+            escopoAtual.antesDeTodos.adicionar(funcaoGancho)
+        caso "depoisDeCada":
+            escopoAtual.depoisDeCada.adicionar(funcaoGancho)
+        caso "depoisDeTodos":
+            escopoAtual.depoisDeTodos.adicionar(funcaoGancho)
+    }
+    retorna nulo
+}
+
+funcao antesDeCada(funcaoGancho) { retorna registrarGancho("antesDeCada", funcaoGancho) }
+funcao antesDeTodos(funcaoGancho) { retorna registrarGancho("antesDeTodos", funcaoGancho) }
+funcao depoisDeCada(funcaoGancho) { retorna registrarGancho("depoisDeCada", funcaoGancho) }
+funcao depoisDeTodos(funcaoGancho) { retorna registrarGancho("depoisDeTodos", funcaoGancho) }
+
+funcao lancarErro(mensagem) {
+    falhar ErroDeAssertiva(texto(mensagem))
+}
+
+classe Afirmar {
+    igual(esperado, obtido) {
+        se esperado != obtido {
+            falhar ErroDeAssertiva("Esperava " + texto(esperado) + ", mas obteve " + texto(obtido) + ".")
+        }
+    }
+
+    diferente(valorA, valorB) {
+        se valorA == valorB {
+            falhar ErroDeAssertiva("Esperava valores diferentes, mas ambos são " + texto(valorA) + ".")
+        }
+    }
+
+    verdadeiro(valor) {
+        se nao valor {
+            falhar ErroDeAssertiva("Esperava verdadeiro, mas obteve " + texto(valor) + ".")
+        }
+    }
+
+    falso(valor) {
+        se valor {
+            falhar ErroDeAssertiva("Esperava falso, mas obteve " + texto(valor) + ".")
+        }
+    }
+
+    nulo(valor) {
+        se valor != nulo {
+            falhar ErroDeAssertiva("Esperava nulo, mas obteve " + texto(valor) + ".")
+        }
+    }
+
+    erro(funcaoTestada) {
+        var lancou = falso
+        tente {
+            funcaoTestada()
+        } pegue {
+            lancou = verdadeiro
+        }
+        se nao lancou {
+            falhar ErroDeAssertiva("Esperava que a função lançasse um erro, mas ela completou sem erros.")
+        }
+    }
+}
+
+var afirmar = Afirmar()

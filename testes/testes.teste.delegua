@@ -1,0 +1,61 @@
+// Testes do próprio pacote `testes`.
+importar { grupo, teste, afirmar, antesDeCada, depoisDeTodos, testePular } de "../fontes/testes.delegua"
+
+var contador = 0
+
+grupo("afirmar", funcao() {
+    teste("igual e diferente", funcao() {
+        afirmar.igual(2, 1 + 1)
+        afirmar.igual("a", "a")
+        afirmar.diferente(1, 2)
+    })
+
+    teste("verdadeiro, falso e nulo", funcao() {
+        afirmar.verdadeiro(1 < 2)
+        afirmar.falso(1 > 2)
+        afirmar.nulo(nulo)
+    })
+
+    teste("erro: a função precisa lançar", funcao() {
+        afirmar.erro(funcao() { falhar "esperado" })
+        var lancou = falso
+        tente {
+            afirmar.erro(funcao() { })
+        } pegue {
+            lancou = verdadeiro
+        }
+        afirmar.verdadeiro(lancou)
+    })
+
+    teste("mensagem de asserção", funcao() {
+        var mensagem = ""
+        tente {
+            afirmar.igual(1, 2)
+        } pegue (erro) {
+            mensagem = erro.mensagem
+        }
+        afirmar.igual("Esperava 1, mas obteve 2.", mensagem)
+    })
+})
+
+grupo("ganchos", funcao() {
+    antesDeCada(funcao() { contador = contador + 1 })
+
+    teste("antesDeCada roda antes do primeiro", funcao() {
+        afirmar.igual(1, contador)
+    })
+
+    teste("e antes do segundo", funcao() {
+        afirmar.igual(2, contador)
+    })
+
+    grupo("grupo interno", funcao() {
+        teste("herda os ganchos do grupo externo", funcao() {
+            afirmar.igual(3, contador)
+        })
+    })
+
+    testePular("pulado", funcao() {
+        afirmar.verdadeiro(falso)
+    })
+})
