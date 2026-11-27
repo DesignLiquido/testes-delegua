@@ -75,6 +75,10 @@ deldel fontes/testar.delegua testes
 
 `exemplos/` tem arquivos que falham de propósito, para ver o relatório (`deldel fontes/testar.delegua exemplos`).
 
+### Com o delegua
+
+No delegua-node, `importar ... de "testes"` usa o módulo `testes` embutido, e não este pacote; esse módulo não escreve as linhas de protocolo, então o executor deste pacote com `--interpretador delegua` não vê os resultados (relata 0 testes). No delegua-node, use `delegua testar`: os mesmos arquivos de teste funcionam, pois a interface é a mesma.
+
 ## Diferenças em relação ao delegua-node
 
 - `grupo.pular(...)`/`teste.apenas(...)` viram `grupoPular(...)`/`testeApenas(...)`: em Delégua, funções não têm propriedades.
