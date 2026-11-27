@@ -1,0 +1,8 @@
+// Pacote `testes`: testes automatizados (grupo, teste, afirmar), escrito em Delégua.
+//
+// Ponto de entrada do pacote (veja pacoteca.jsonc). Uso:
+//
+//     importar tudo como testes de "testes"
+//
+// A interface segue a do módulo `testes` embutido no delegua-node (grupo, teste, afirmar),
+// para que o mesmo programa funcione em todas as realizações.
